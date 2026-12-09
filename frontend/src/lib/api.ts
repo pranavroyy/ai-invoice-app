@@ -1,6 +1,25 @@
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001"
-).replace(/\/+$/, "");
+const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:8001";
+const DEFAULT_DEPLOYED_API_URL = "https://ai-invoice-app-2tyh.onrender.com";
+
+function isLoopbackUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+}
+
+/** Resolve backend API URL cleanly for local dev and deployed Vercel builds. */
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+  const isVercelBrowser =
+    typeof window !== "undefined" &&
+    window.location.hostname.endsWith(".vercel.app");
+
+  if (configured && !(isVercelBrowser && isLoopbackUrl(configured))) {
+    return configured;
+  }
+
+  return isVercelBrowser ? DEFAULT_DEPLOYED_API_URL : DEFAULT_LOCAL_API_URL;
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 export const NETWORK_ERROR_MESSAGE =
   "Unable to connect to the server. Please check your connection and try again.";
@@ -274,7 +293,7 @@ async function requestJson<T>(
       serializedBody = JSON.stringify(body);
     }
 
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
       method,
       headers,
       body: serializedBody,
@@ -383,7 +402,7 @@ export function extractInvoiceData(
 }
 
 export function getInvoiceFileUrl(invoiceId: string): string {
-  return `${API_BASE_URL}/api/invoices/${encodeURIComponent(invoiceId)}/file`;
+  return `${getApiBaseUrl()}/api/invoices/${encodeURIComponent(invoiceId)}/file`;
 }
 
 export function verifyInvoice(
@@ -511,7 +530,7 @@ export function uploadInvoice(
     };
 
     try {
-      xhr.open("POST", `${API_BASE_URL}/api/invoices/upload`);
+      xhr.open("POST", `${getApiBaseUrl()}/api/invoices/upload`);
       xhr.setRequestHeader("Accept", "application/json");
       const idempotencyKey =
         typeof globalThis.crypto?.randomUUID === "function"

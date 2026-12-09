@@ -8,6 +8,7 @@ import {
   extractInvoiceData,
   extractInvoiceText,
   fetchInvoices,
+  getApiBaseUrl,
   getInvoiceFileUrl,
   NETWORK_ERROR_MESSAGE,
   rejectInvoice,
@@ -436,5 +437,41 @@ test("fetchInvoices appends search and verification filter query params", async 
     );
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("getApiBaseUrl falls back to Render backend on Vercel hosts when NEXT_PUBLIC_API_URL is unset or loopback", () => {
+  const originalWindow = globalThis.window;
+  const originalEnv = process.env.NEXT_PUBLIC_API_URL;
+
+  try {
+    globalThis.window = {
+      location: { hostname: "ai-invoice-f69f.vercel.app" },
+    };
+    delete process.env.NEXT_PUBLIC_API_URL;
+    assert.equal(getApiBaseUrl(), "https://ai-invoice-app-2tyh.onrender.com");
+
+    process.env.NEXT_PUBLIC_API_URL = "http://127.0.0.1:8001";
+    assert.equal(getApiBaseUrl(), "https://ai-invoice-app-2tyh.onrender.com");
+
+    process.env.NEXT_PUBLIC_API_URL = "https://custom-api.example.com/";
+    assert.equal(getApiBaseUrl(), "https://custom-api.example.com");
+
+    globalThis.window = {
+      location: { hostname: "localhost" },
+    };
+    process.env.NEXT_PUBLIC_API_URL = "http://127.0.0.1:8001";
+    assert.equal(getApiBaseUrl(), "http://127.0.0.1:8001");
+  } finally {
+    if (originalWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = originalWindow;
+    }
+    if (originalEnv === undefined) {
+      delete process.env.NEXT_PUBLIC_API_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_URL = originalEnv;
+    }
   }
 });

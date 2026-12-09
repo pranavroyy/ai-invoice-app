@@ -15,8 +15,9 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def _lifespan(_application: FastAPI):
-    settings = get_settings()
+async def _lifespan(application: FastAPI):
+    override = application.dependency_overrides.get(get_settings)
+    settings = override() if override is not None else get_settings()
     ensure_database_ready(settings.resolved_database_url)
     yield
 
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
+        allow_origin_regex=r"^https://ai-invoice-f69f(-[a-z0-9-]+)?\.vercel\.app$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
