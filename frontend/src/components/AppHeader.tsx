@@ -14,7 +14,7 @@ export function AppHeader() {
 
   return (
     <header className="border-t-2 border-t-blue-700 border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
         <Link href="/" className="text-base font-semibold text-slate-900">
           InvoiceCheck <span className="text-blue-700">AI</span>
         </Link>
