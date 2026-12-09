@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 from fastapi import HTTPException, status
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 import pymupdf
 import pytesseract
 
@@ -237,7 +237,8 @@ class TextExtractionService:
         try:
             with Image.open(file_path) as opened:
                 opened.load()
-                rgb_image = opened.convert("RGB")
+                oriented = ImageOps.exif_transpose(opened)
+                rgb_image = oriented.convert("RGB")
         except (UnidentifiedImageError, OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

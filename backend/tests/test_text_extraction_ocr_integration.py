@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import shutil
 import socket
 import tempfile
 import threading
@@ -17,7 +18,22 @@ import uvicorn
 from app.core.config import Settings, get_settings
 from app.main import create_app
 
-TESSERACT_EXE = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+
+def _find_tesseract_exe() -> Path | None:
+    which_path = shutil.which("tesseract")
+    if which_path:
+        return Path(which_path)
+    for candidate in (
+        Path("/opt/homebrew/bin/tesseract"),
+        Path("/usr/local/bin/tesseract"),
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+TESSERACT_EXE = _find_tesseract_exe()
 
 
 def _find_free_port() -> int:
@@ -83,8 +99,8 @@ def _render_digital_multipage_pdf_bytes() -> bytes:
 
 
 @unittest.skipUnless(
-    TESSERACT_EXE.is_file(),
-    f"Tesseract executable not found at {TESSERACT_EXE}",
+    TESSERACT_EXE is not None and TESSERACT_EXE.is_file(),
+    "Tesseract executable not found on this machine",
 )
 class TextExtractionRealOcrIntegrationTests(unittest.TestCase):
     """Live HTTP integration tests exercising PyMuPDF and real Tesseract OCR."""
@@ -93,6 +109,7 @@ class TextExtractionRealOcrIntegrationTests(unittest.TestCase):
         self._temp_dir = tempfile.TemporaryDirectory()
         self.temp_path = Path(self._temp_dir.name)
         test_settings = Settings(
+            _env_file=None,
             upload_dir=str(self.temp_path / "uploads"),
             invoice_metadata_file=str(self.temp_path / "data" / "invoices.json"),
             tesseract_cmd=str(TESSERACT_EXE),
