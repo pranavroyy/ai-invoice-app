@@ -63,6 +63,7 @@ class InvoiceUploadValidationTests(unittest.TestCase):
         self.metadata_file = self.temp_path / "data" / "invoices.json"
 
         test_settings = Settings(
+            _env_file=None,
             upload_dir=str(self.uploads_dir),
             invoice_metadata_file=str(self.metadata_file),
             max_upload_size_mb=10,

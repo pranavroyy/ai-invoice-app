@@ -8,6 +8,16 @@ interface InvoiceTableProps {
   emptyMessage?: string;
 }
 
+function formatTotal(
+  total: string | number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (total === null || total === undefined || total === "") {
+    return "—";
+  }
+  return currency ? `${currency} ${total}` : String(total);
+}
+
 export function InvoiceTable({
   invoices,
   emptyMessage = "No invoices uploaded yet.",
@@ -35,13 +45,22 @@ export function InvoiceTable({
               Filename
             </th>
             <th scope="col" className="px-4 py-3">
+              Vendor
+            </th>
+            <th scope="col" className="px-4 py-3">
+              Invoice #
+            </th>
+            <th scope="col" className="px-4 py-3">
               Upload Date
             </th>
-            <th scope="col" className="px-4 py-3">
-              File Type
+            <th scope="col" className="px-4 py-3 text-right">
+              Total
             </th>
             <th scope="col" className="px-4 py-3">
-              Status
+              Verification
+            </th>
+            <th scope="col" className="px-4 py-3">
+              Review Status
             </th>
             <th scope="col" className="px-4 py-3 text-right">
               Details
@@ -58,15 +77,24 @@ export function InvoiceTable({
                 >
                   {invoice.original_filename}
                 </Link>
+                <div className="text-xs font-normal text-slate-400">
+                  {invoice.file_type} ({formatFileSize(invoice.file_size)})
+                </div>
+              </td>
+              <td className="px-4 py-3 text-slate-700">
+                {invoice.vendor_name ?? <span className="text-slate-400">—</span>}
+              </td>
+              <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">
+                {invoice.invoice_number ?? <span className="text-slate-400">—</span>}
               </td>
               <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                 {formatDateTime(invoice.uploaded_at)}
               </td>
-              <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                <span>{invoice.file_type}</span>
-                <span className="ml-1.5 text-xs text-slate-400">
-                  ({formatFileSize(invoice.file_size)})
-                </span>
+              <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-medium text-slate-900">
+                {formatTotal(invoice.grand_total, invoice.currency)}
+              </td>
+              <td className="whitespace-nowrap px-4 py-3">
+                <StatusBadge status={invoice.verification_status ?? "Unverified"} />
               </td>
               <td className="whitespace-nowrap px-4 py-3">
                 <StatusBadge status={invoice.status} />

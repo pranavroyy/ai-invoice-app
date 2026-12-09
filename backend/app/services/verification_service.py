@@ -1,7 +1,9 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from difflib import SequenceMatcher
 import re
 from typing import Callable
+import unicodedata
 
 from fastapi import HTTPException, status
 
@@ -17,13 +19,69 @@ from app.schemas.invoice import (
 )
 
 
+_LEGAL_VENDOR_SUFFIXES = frozenset(
+    {
+        "pty",
+        "ltd",
+        "limited",
+        "inc",
+        "incorporated",
+        "llc",
+        "co",
+        "corp",
+        "corporation",
+        "plc",
+        "gmbh",
+        "llp",
+    }
+)
+
+
+def _strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
 def normalize_vendor_name(value: str | None) -> str:
-    """Normalize vendor name across case, punctuation, and whitespace."""
+    """Normalize vendor name across accents, case, punctuation, and whitespace."""
     if not value:
         return ""
-    cleaned = re.sub(r"['’]", "", value.lower())
+    ascii_folded = _strip_accents(value.lower())
+    cleaned = re.sub(r"['’]", "", ascii_folded)
     cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned)
     return " ".join(cleaned.split())
+
+
+def _core_vendor_name(normalized_vendor: str) -> str:
+    tokens = [
+        token
+        for token in normalized_vendor.split()
+        if token not in _LEGAL_VENDOR_SUFFIXES
+    ]
+    return " ".join(tokens) if tokens else normalized_vendor
+
+
+def match_vendor_similarity(norm_a: str, norm_b: str) -> str | None:
+    """Return 'exact', 'similar', or None when comparing normalized vendor names."""
+    if not norm_a or not norm_b:
+        return None
+    if norm_a == norm_b:
+        return "exact"
+
+    core_a = _core_vendor_name(norm_a)
+    core_b = _core_vendor_name(norm_b)
+    if not core_a or not core_b:
+        return None
+    if core_a == core_b:
+        return "similar"
+
+    if min(len(core_a), len(core_b)) >= 4 and (core_a in core_b or core_b in core_a):
+        return "similar"
+
+    if SequenceMatcher(None, core_a, core_b).ratio() >= 0.80:
+        return "similar"
+
+    return None
 
 
 def normalize_invoice_number(value: str | None) -> str:
@@ -357,7 +415,8 @@ class InvoiceVerificationService:
             if not other_norm_vendor or not other_norm_inv_num:
                 continue
 
-            if other_norm_vendor == norm_vendor and other_norm_inv_num == norm_invoice_num:
+            vendor_match = match_vendor_similarity(norm_vendor, other_norm_vendor)
+            if vendor_match is not None and other_norm_inv_num == norm_invoice_num:
                 amount_matches = (
                     data.grand_total is not None
                     and other_data.grand_total is not None
@@ -369,9 +428,16 @@ class InvoiceVerificationService:
                     and data.invoice_date == other_data.invoice_date
                 )
 
-                reasons = ["Matching normalized vendor name and invoice number"]
+                if vendor_match == "exact":
+                    reasons = ["Matching normalized vendor name and invoice number"]
+                else:
+                    reasons = ["Similar vendor name and matching invoice number"]
+
                 if amount_matches:
                     reasons.append("matching grand total")
+                elif data.grand_total is not None and other_data.grand_total is not None:
+                    reasons.append("differing grand total")
+
                 if date_matches:
                     reasons.append("matching invoice date")
 

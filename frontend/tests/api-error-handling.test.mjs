@@ -4,10 +4,15 @@ import test from "node:test";
 
 import {
   ApiError,
+  approveInvoice,
   extractInvoiceData,
   extractInvoiceText,
   fetchInvoices,
+  getInvoiceFileUrl,
   NETWORK_ERROR_MESSAGE,
+  rejectInvoice,
+  resolveInvoiceDuplicate,
+  updateInvoiceData,
   uploadInvoice,
   verifyInvoice,
 } from "../src/lib/api.ts";
@@ -319,6 +324,115 @@ test("verifyInvoice surfaces 400 extract-data-first and handles network offline"
         assert.equal(err.message, NETWORK_ERROR_MESSAGE);
         return true;
       },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Phase 5 review API helpers encode URLs and surface backend validation errors", async () => {
+  assert.match(getInvoiceFileUrl("inv 1/2"), /\/api\/invoices\/inv%201%2F2\/file$/);
+
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, method: init?.method, body: init?.body });
+    if (String(url).endsWith("/approve")) {
+      return new Response(
+        JSON.stringify({
+          detail: "Cannot approve invoice with unresolved verification issues.",
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (String(url).endsWith("/reject")) {
+      return new Response(
+        JSON.stringify({ detail: "A rejection reason is required." }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (String(url).endsWith("/resolve-duplicate")) {
+      return new Response(
+        JSON.stringify({ invoice: { id: "inv-1" }, review: { invoice_id: "inv-1" } }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        invoice: { id: "inv-1" },
+        data_extraction: { invoice_id: "inv-1" },
+        verification: { invoice_id: "inv-1" },
+        review: { invoice_id: "inv-1" },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  try {
+    await updateInvoiceData("inv-1", {
+      vendor_name: "Corner Cafe",
+      vendor_address: null,
+      vendor_tax_id: null,
+      invoice_number: "INV-1",
+      invoice_date: null,
+      due_date: null,
+      currency: "AUD",
+      purchase_order_number: null,
+      subtotal: "10.00",
+      tax_amount: "1.00",
+      discount_amount: null,
+      shipping_amount: null,
+      grand_total: "11.00",
+      line_items: [],
+    });
+    assert.equal(requests[0].method, "PUT");
+
+    await resolveInvoiceDuplicate("inv-1", {
+      decision: "not_a_duplicate",
+      reason: "Confirmed distinct invoice.",
+    });
+    assert.equal(requests[1].method, "POST");
+
+    await assert.rejects(
+      () => approveInvoice("inv-1"),
+      (err) => err instanceof ApiError && err.status === 400 && /unresolved/i.test(err.message),
+    );
+
+    await assert.rejects(
+      () => rejectInvoice("inv-1", " "),
+      (err) => err instanceof ApiError && err.status === 400 && /reason/i.test(err.message),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchInvoices appends search and verification filter query params", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+
+  globalThis.fetch = async (url) => {
+    capturedUrl = String(url);
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    await fetchInvoices(undefined, {
+      vendor: "Corner Cafe",
+      invoiceNumber: "INV-2026",
+      verificationStatus: "Potential Duplicate",
+    });
+    const parsed = new URL(capturedUrl);
+    assert.equal(parsed.pathname, "/api/invoices");
+    assert.equal(parsed.searchParams.get("vendor"), "Corner Cafe");
+    assert.equal(parsed.searchParams.get("invoice_number"), "INV-2026");
+    assert.equal(
+      parsed.searchParams.get("verification_status"),
+      "Potential Duplicate",
     );
   } finally {
     globalThis.fetch = originalFetch;

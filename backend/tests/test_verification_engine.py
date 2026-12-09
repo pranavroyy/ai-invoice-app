@@ -23,7 +23,7 @@ from app.schemas.invoice import (
     InvoiceExtractedData,
     InvoiceLineItem,
 )
-from app.services.extraction_storage import JsonExtractionStore
+from app.services.extraction_storage import JsonExtractionStore, SqlExtractionStore
 from app.services.invoice_storage import JsonInvoiceRepository
 from app.services.verification_service import InvoiceVerificationService
 
@@ -417,11 +417,12 @@ class VerificationEndpointHttpTests(unittest.TestCase):
         self._temp_dir = tempfile.TemporaryDirectory()
         self.temp_path = Path(self._temp_dir.name)
         self.test_settings = Settings(
+            _env_file=None,
             upload_dir=str(self.temp_path / "uploads"),
             invoice_metadata_file=str(self.temp_path / "data" / "invoices.json"),
             extractions_dir=str(self.temp_path / "data" / "extractions"),
         )
-        self.store = JsonExtractionStore(self.test_settings.extractions_path)
+        self.store = SqlExtractionStore(self.test_settings.resolved_database_url)
 
         self.app = create_app()
         self.app.dependency_overrides[get_settings] = lambda: self.test_settings

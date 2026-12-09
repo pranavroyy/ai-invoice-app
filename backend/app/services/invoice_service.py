@@ -1,5 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 import uuid
 
@@ -8,7 +9,7 @@ from fastapi import HTTPException, UploadFile, status
 from app.core.config import Settings
 from app.models.invoice import InvoiceRecord
 from app.schemas.invoice import InvoiceResponse
-from app.services.invoice_storage import InvoiceRepository
+from app.services.invoice_storage import DuplicateIdempotencyError, InvoiceRepository
 
 UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MB
 SIGNATURE_READ_BYTES = 16
@@ -70,6 +71,12 @@ def _to_response(record: InvoiceRecord) -> InvoiceResponse:
         file_size=record.file_size,
         uploaded_at=record.uploaded_at,
         status=record.status,
+        vendor_name=record.vendor_name,
+        invoice_number=record.invoice_number,
+        invoice_date=record.invoice_date,
+        currency=record.currency,
+        grand_total=record.grand_total,
+        verification_status=record.verification_status,
     )
 
 
@@ -80,7 +87,23 @@ class InvoiceService:
         self._settings = settings
         self._repository = repository
 
-    async def upload_invoice(self, file: UploadFile) -> InvoiceResponse:
+    async def upload_invoice(
+        self,
+        file: UploadFile,
+        *,
+        idempotency_key: str | None = None,
+    ) -> InvoiceResponse:
+        cleaned_idempotency_key = (
+            idempotency_key.strip()[:128]
+            if idempotency_key and idempotency_key.strip()
+            else None
+        )
+        if cleaned_idempotency_key:
+            existing = self._repository.get_by_idempotency_key(cleaned_idempotency_key)
+            if existing is not None:
+                await file.close()
+                return _to_response(existing)
+
         raw_filename = (file.filename or "").strip()
         safe_display_name = Path(raw_filename).name
         if not safe_display_name:
@@ -149,6 +172,7 @@ class InvoiceService:
                 ),
             )
 
+        file_sha256 = hashlib.sha256(file_bytes).hexdigest()
         invoice_id = str(uuid.uuid4())
         stored_filename = f"{invoice_id}{extension}"
 
@@ -172,8 +196,13 @@ class InvoiceService:
                 file_size=total_size,
                 uploaded_at=datetime.now(timezone.utc),
                 status="Uploaded",
+                file_sha256=file_sha256,
+                idempotency_key=cleaned_idempotency_key,
             )
             self._repository.add(record)
+        except DuplicateIdempotencyError as exc:
+            target_path.unlink(missing_ok=True)
+            return _to_response(exc.existing)
         except OSError as exc:
             target_path.unlink(missing_ok=True)
             raise HTTPException(
@@ -189,8 +218,22 @@ class InvoiceService:
     def list_invoice_records(self) -> list[InvoiceRecord]:
         return self._repository.list_all()
 
-    def list_invoices(self) -> list[InvoiceResponse]:
-        return [_to_response(record) for record in self._repository.list_all()]
+    def list_invoices(
+        self,
+        *,
+        vendor: str | None = None,
+        invoice_number: str | None = None,
+        verification_status: str | None = None,
+    ) -> list[InvoiceResponse]:
+        if any(v and v.strip() for v in (vendor, invoice_number, verification_status)):
+            records = self._repository.search(
+                vendor=vendor,
+                invoice_number=invoice_number,
+                verification_status=verification_status,
+            )
+        else:
+            records = self._repository.list_all()
+        return [_to_response(record) for record in records]
 
     def get_invoice_record(self, invoice_id: str) -> InvoiceRecord:
         record = self._repository.get_by_id(invoice_id)
@@ -203,3 +246,9 @@ class InvoiceService:
 
     def get_invoice(self, invoice_id: str) -> InvoiceResponse:
         return _to_response(self.get_invoice_record(invoice_id))
+
+    def update_status(self, invoice_id: str, new_status: str) -> InvoiceResponse:
+        record = self.get_invoice_record(invoice_id)
+        updated = replace(record, status=new_status)
+        stored = self._repository.update(updated)
+        return _to_response(stored)

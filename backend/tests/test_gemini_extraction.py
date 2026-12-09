@@ -20,7 +20,7 @@ from app.api.invoices import get_gemini_extraction_service
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.schemas.invoice import ExtractedPage, InvoiceTextExtractionResponse
-from app.services.extraction_storage import JsonExtractionStore
+from app.services.extraction_storage import SqlExtractionStore
 from app.services.gemini_extraction_service import GeminiInvoiceDataService
 
 
@@ -82,6 +82,7 @@ class GeminiExtractionTests(unittest.TestCase):
         self._temp_dir = tempfile.TemporaryDirectory()
         self.temp_path = Path(self._temp_dir.name)
         self.test_settings = Settings(
+            _env_file=None,
             upload_dir=str(self.temp_path / "uploads"),
             invoice_metadata_file=str(self.temp_path / "data" / "invoices.json"),
             extractions_dir=str(self.temp_path / "data" / "extractions"),
@@ -89,7 +90,9 @@ class GeminiExtractionTests(unittest.TestCase):
             gemini_model="gemini-3.8-flash",
             gemini_timeout_seconds=15,
         )
-        self.extraction_store = JsonExtractionStore(self.test_settings.extractions_path)
+        self.extraction_store = SqlExtractionStore(
+            self.test_settings.resolved_database_url
+        )
 
         self._gemini_behavior = lambda **_kwargs: SimpleNamespace(text="{}")
         self.app = create_app()

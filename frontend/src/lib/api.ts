@@ -33,6 +33,18 @@ export interface InvoiceRecord {
   file_size: number;
   uploaded_at: string;
   status: string;
+  vendor_name?: string | null;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
+  currency?: string | null;
+  grand_total?: string | number | null;
+  verification_status?: string | null;
+}
+
+export interface InvoiceHistoryFilters {
+  vendor?: string;
+  invoiceNumber?: string;
+  verificationStatus?: string;
 }
 
 export interface ExtractedPage {
@@ -131,10 +143,67 @@ export interface InvoiceVerificationResponse {
   verified_at: string;
 }
 
+export type ReviewDecisionStatus = "Pending Review" | "Approved" | "Rejected";
+
+export type DuplicateResolutionDecision =
+  | "not_a_duplicate"
+  | "legitimate_reissue"
+  | "other_verified";
+
+export interface DuplicateResolutionRecord {
+  resolved: boolean;
+  decision: DuplicateResolutionDecision;
+  reason: string;
+  resolved_by: string;
+  resolved_at: string;
+  matched_invoice_ids: string[];
+}
+
+export interface ReviewHistoryEntry {
+  action: "edited_data" | "verified" | "duplicate_resolved" | "approved" | "rejected";
+  actor: string;
+  timestamp: string;
+  summary: string;
+  changed_field?: string | null;
+  previous_value?: string | null;
+  new_value?: string | null;
+  changed_fields: string[];
+  reason: string | null;
+}
+
+export interface InvoiceReviewResponse {
+  invoice_id: string;
+  review_status: ReviewDecisionStatus;
+  reviewed_by: string | null;
+  auth_note: string;
+  approved_at: string | null;
+  rejected_at: string | null;
+  approval_note: string | null;
+  rejection_reason: string | null;
+  last_edited_at: string | null;
+  last_edited_by: string | null;
+  edited_fields: string[];
+  duplicate_resolution: DuplicateResolutionRecord | null;
+  history: ReviewHistoryEntry[];
+}
+
+export interface InvoiceDataUpdateResponse {
+  invoice: InvoiceRecord;
+  data_extraction: InvoiceDataExtractionResponse;
+  verification: InvoiceVerificationResponse;
+  review: InvoiceReviewResponse;
+}
+
+export interface InvoiceReviewActionResponse {
+  invoice: InvoiceRecord;
+  review: InvoiceReviewResponse;
+}
+
 export interface InvoiceExtractionStateResponse {
   text_extraction: InvoiceTextExtractionResponse | null;
   data_extraction: InvoiceDataExtractionResponse | null;
   verification: InvoiceVerificationResponse | null;
+  review: InvoiceReviewResponse | null;
 }
 
 function isSafeBackendDetail(detail: string, status: number): boolean {
@@ -191,15 +260,24 @@ async function requestJson<T>(
   path: string,
   fallbackError: string,
   signal?: AbortSignal,
-  method: "GET" | "POST" = "GET",
+  method: "GET" | "POST" | "PUT" = "GET",
+  body?: unknown,
 ): Promise<T> {
   let response: Response;
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+    let serializedBody: string | undefined;
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      serializedBody = JSON.stringify(body);
+    }
+
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
-      headers: {
-        Accept: "application/json",
-      },
+      headers,
+      body: serializedBody,
       cache: "no-store",
       signal,
     });
@@ -238,12 +316,23 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   );
 }
 
-export function fetchInvoices(signal?: AbortSignal): Promise<InvoiceRecord[]> {
-  return requestJson<InvoiceRecord[]>(
-    "/api/invoices",
-    "Failed to load invoices",
-    signal,
-  );
+export function fetchInvoices(
+  signal?: AbortSignal,
+  filters?: InvoiceHistoryFilters,
+): Promise<InvoiceRecord[]> {
+  const params = new URLSearchParams();
+  if (filters?.vendor?.trim()) {
+    params.set("vendor", filters.vendor.trim());
+  }
+  if (filters?.invoiceNumber?.trim()) {
+    params.set("invoice_number", filters.invoiceNumber.trim());
+  }
+  if (filters?.verificationStatus?.trim()) {
+    params.set("verification_status", filters.verificationStatus.trim());
+  }
+  const query = params.toString();
+  const path = query ? `/api/invoices?${query}` : "/api/invoices";
+  return requestJson<InvoiceRecord[]>(path, "Failed to load invoices", signal);
 }
 
 export function fetchInvoiceById(
@@ -293,6 +382,10 @@ export function extractInvoiceData(
   );
 }
 
+export function getInvoiceFileUrl(invoiceId: string): string {
+  return `${API_BASE_URL}/api/invoices/${encodeURIComponent(invoiceId)}/file`;
+}
+
 export function verifyInvoice(
   invoiceId: string,
   signal?: AbortSignal,
@@ -302,6 +395,62 @@ export function verifyInvoice(
     "Failed to verify invoice",
     signal,
     "POST",
+  );
+}
+
+export function updateInvoiceData(
+  invoiceId: string,
+  payload: InvoiceExtractedData,
+  signal?: AbortSignal,
+): Promise<InvoiceDataUpdateResponse> {
+  return requestJson<InvoiceDataUpdateResponse>(
+    `/api/invoices/${encodeURIComponent(invoiceId)}/data`,
+    "Failed to save invoice changes",
+    signal,
+    "PUT",
+    payload,
+  );
+}
+
+export function resolveInvoiceDuplicate(
+  invoiceId: string,
+  payload: { decision: DuplicateResolutionDecision; reason: string },
+  signal?: AbortSignal,
+): Promise<InvoiceReviewActionResponse> {
+  return requestJson<InvoiceReviewActionResponse>(
+    `/api/invoices/${encodeURIComponent(invoiceId)}/resolve-duplicate`,
+    "Failed to record duplicate resolution",
+    signal,
+    "POST",
+    payload,
+  );
+}
+
+export function approveInvoice(
+  invoiceId: string,
+  note?: string,
+  signal?: AbortSignal,
+): Promise<InvoiceReviewActionResponse> {
+  return requestJson<InvoiceReviewActionResponse>(
+    `/api/invoices/${encodeURIComponent(invoiceId)}/approve`,
+    "Failed to approve invoice",
+    signal,
+    "POST",
+    { note: note ?? null },
+  );
+}
+
+export function rejectInvoice(
+  invoiceId: string,
+  reason: string,
+  signal?: AbortSignal,
+): Promise<InvoiceReviewActionResponse> {
+  return requestJson<InvoiceReviewActionResponse>(
+    `/api/invoices/${encodeURIComponent(invoiceId)}/reject`,
+    "Failed to reject invoice",
+    signal,
+    "POST",
+    { reason },
   );
 }
 
@@ -364,6 +513,11 @@ export function uploadInvoice(
     try {
       xhr.open("POST", `${API_BASE_URL}/api/invoices/upload`);
       xhr.setRequestHeader("Accept", "application/json");
+      const idempotencyKey =
+        typeof globalThis.crypto?.randomUUID === "function"
+          ? globalThis.crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
       const formData = new FormData();
       formData.append("file", file);
       xhr.send(formData);

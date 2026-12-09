@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     invoice_metadata_file: str = "data/invoices.json"
     extractions_dir: str = "data/extractions"
+    database_url: str = ""
     max_upload_size_mb: int = 10
     tesseract_cmd: str = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
     min_pdf_text_chars: int = 10
@@ -52,6 +53,29 @@ class Settings(BaseSettings):
     @property
     def max_upload_size_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def resolved_database_url(self) -> str:
+        raw = (self.database_url or "").strip()
+        if not raw:
+            db_file = (self.metadata_path.parent / "invoicecheck.db").resolve()
+            db_file.parent.mkdir(parents=True, exist_ok=True)
+            return f"sqlite:///{db_file.as_posix()}"
+
+        if raw.startswith("postgres://"):
+            return "postgresql+psycopg://" + raw[len("postgres://") :]
+        if raw.startswith("postgresql://"):
+            return "postgresql+psycopg://" + raw[len("postgresql://") :]
+
+        if raw.startswith("sqlite:///") and not raw.startswith("sqlite:///:memory:"):
+            sqlite_path_str = raw[len("sqlite:///") :]
+            sqlite_path = Path(sqlite_path_str)
+            if not sqlite_path.is_absolute():
+                sqlite_path = (BACKEND_ROOT / sqlite_path).resolve()
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            return f"sqlite:///{sqlite_path.as_posix()}"
+
+        return raw
 
 
 @lru_cache
