@@ -1,0 +1,1 @@
+"""InvoiceCheck AI Backend Application."""
