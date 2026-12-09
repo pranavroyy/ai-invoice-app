@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 import json
+import logging
+import time
 from typing import Any, Callable
 
 from fastapi import HTTPException, status
@@ -17,6 +19,7 @@ from app.schemas.invoice import (
 )
 
 MAX_RAW_RESPONSE_CHARS = 8000
+logger = logging.getLogger(__name__)
 
 
 class _GeminiLineItemPayload(BaseModel):
@@ -131,44 +134,76 @@ class GeminiInvoiceDataService:
         )
 
     def _call_gemini(self, api_key: str, model_name: str, prompt: str) -> str:
-        try:
-            client = self._client_factory(api_key, self._settings.gemini_timeout_seconds)
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=genai_types.GenerateContentConfig(
-                    temperature=0.0,
-                    response_mime_type="application/json",
-                    response_schema=_GeminiInvoicePayload,
-                ),
-            )
-        except genai_errors.APIError as exc:
-            err_code = getattr(exc, "code", None)
-            err_upper = str(exc).upper()
-            if err_code == 429 or "RESOURCE_EXHAUSTED" in err_upper or "RATE" in err_upper:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Gemini API rate limit exceeded. Please wait a moment and try again.",
-                ) from exc
-            if err_code in (401, 403) or "API_KEY_INVALID" in err_upper:
+        client = self._client_factory(api_key, self._settings.gemini_timeout_seconds)
+        config = genai_types.GenerateContentConfig(
+            temperature=0.0,
+            response_mime_type="application/json",
+            response_schema=_GeminiInvoicePayload,
+        )
+
+        max_attempts = 2
+        response = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                break
+            except genai_errors.APIError as exc:
+                err_code = getattr(exc, "code", None)
+                err_upper = str(exc).upper()
+                logger.warning(
+                    "Gemini APIError (model=%s, code=%s, attempt=%d): %s",
+                    model_name,
+                    err_code,
+                    attempt,
+                    str(exc)[:300],
+                )
+                if err_code == 429 or "RESOURCE_EXHAUSTED" in err_upper or "RATE" in err_upper:
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="Gemini API rate limit exceeded. Please wait a moment and try again.",
+                    ) from exc
+                if err_code in (401, 403) or "API_KEY_INVALID" in err_upper:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Gemini API authentication failed. Please check server API key configuration.",
+                    ) from exc
+                if err_code == 404 or "NOT_FOUND" in err_upper:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"Configured Gemini model '{model_name}' is unavailable. Update GEMINI_MODEL in backend/.env.",
+                    ) from exc
+                if err_code == 503 or "UNAVAILABLE" in err_upper:
+                    if attempt < max_attempts:
+                        time.sleep(1.0)
+                        continue
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Gemini AI model is temporarily experiencing high demand (503). Please try again in a moment.",
+                    ) from exc
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="Gemini API authentication failed. Please check server API key configuration.",
+                    detail="Gemini API request failed. Please try again later.",
                 ) from exc
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Gemini API request failed. Please try again later.",
-            ) from exc
-        except Exception as exc:
-            if _is_timeout_error(exc):
+            except Exception as exc:
+                logger.warning(
+                    "Gemini request exception (model=%s): %s: %s",
+                    model_name,
+                    type(exc).__name__,
+                    str(exc)[:300],
+                )
+                if _is_timeout_error(exc):
+                    raise HTTPException(
+                        status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                        detail="Gemini API request timed out. Please retry extraction.",
+                    ) from exc
                 raise HTTPException(
-                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                    detail="Gemini API request timed out. Please retry extraction.",
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Failed to communicate with Gemini API. Please try again later.",
                 ) from exc
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to communicate with Gemini API. Please try again later.",
-            ) from exc
 
         raw_text = getattr(response, "text", None)
         if not raw_text or not isinstance(raw_text, str) or not raw_text.strip():
