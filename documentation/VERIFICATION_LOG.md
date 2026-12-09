@@ -169,6 +169,6 @@
 3. **Database error handling:** Added a `SQLAlchemyError` exception handler in [main.py](file:///Users/arshraj/Desktop/ai-invoice-app-main/backend/app/main.py) so database failures return a clean HTTP `500` JSON error without leaking DSN/credentials or silently succeeding, and verified orphan upload cleanup in `test_database_errors_fail_loudly_without_orphan_files_or_silent_success`.
 
 ## Known Limitations
-- **Live Gemini API:** Automated tests mock Gemini deterministically; live Gemini extraction quality depends on `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-2.5-flash` in `backend/.env`.
+- **Live Gemini API:** Automated tests mock Gemini deterministically; live Gemini extraction quality depends on `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.1-flash-lite` in `backend/.env`.
 - **Blurry / low-contrast photos:** As observed in `TC-04`, severely blurred or low-contrast images produce unreadable OCR text; the system intentionally leaves fields `null` and routes the invoice to `Needs Review` / rejection rather than guessing.
 - **Prototype authentication:** User authentication is not implemented; review actions record `Demo User (unauthenticated)`.

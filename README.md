@@ -73,7 +73,7 @@ SQLite (local dev: backend/data/invoicecheck.db) / PostgreSQL (production DATABA
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS
 - **Backend:** Python 3.12, FastAPI, Pydantic / pydantic-settings, Uvicorn
-- **AI Extraction:** Google Gemini API via official `google-genai` SDK (`GEMINI_MODEL=gemini-2.5-flash`)
+- **AI Extraction:** Google Gemini API via official `google-genai` SDK (`GEMINI_MODEL=gemini-3.1-flash-lite`)
 - **Document & OCR Processing:** PyMuPDF (`pymupdf`), Pillow (`PIL`), `pytesseract`, Tesseract OCR (`5.5.5` tested locally; `tesseract-ocr` in Docker)
 - **Database & Migrations:** SQLAlchemy 2.x ORM, Alembic, `psycopg[binary]`, SQLite (local), PostgreSQL (deployment)
 - **Testing:** Pytest (`unittest` test suites), Node `--test`, ESLint, `next build`
@@ -102,7 +102,7 @@ pip install -r requirements.txt
 cp .env.example .env             # Windows PowerShell: Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` to set your `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`, and `TESSERACT_CMD` (for example `/opt/homebrew/bin/tesseract` on macOS or `C:\Program Files\Tesseract-OCR\tesseract.exe` on Windows).
+Edit `backend/.env` to set your `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.1-flash-lite`, and `TESSERACT_CMD` (for example `/opt/homebrew/bin/tesseract` on macOS or `C:\Program Files\Tesseract-OCR\tesseract.exe` on Windows).
 
 Run database migrations and start FastAPI:
 
@@ -148,7 +148,7 @@ Deployment configuration files are included (the application has been prepared a
 | `MAX_UPLOAD_SIZE_MB` | `10` | Max upload size in MB |
 | `TESSERACT_CMD` | `C:\Program Files\Tesseract-OCR\tesseract.exe` | Path to Tesseract executable (`/usr/bin/tesseract` in Docker) |
 | `GEMINI_API_KEY` | *(secret)* | Google Gemini API key (server-side only; never commit) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model ID |
 | `GEMINI_TIMEOUT_SECONDS` | `30` | Timeout for Gemini API calls |
 | `VERIFICATION_ROUNDING_TOLERANCE` | `0.01` | Tolerance for deterministic arithmetic checks |
 
