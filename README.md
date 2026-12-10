@@ -1,7 +1,4 @@
 # Challenge: The Invoice That Almost Got Paid - Pranav Roy
-
-**Demo:** [Demo video link — to be added after recording]
-
 ---
 
 ## The problem, in my words
